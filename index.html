@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>2BHK flat tour</title>
+<meta name="claude:search" content="A 360 degree walkthrough of a furnished two bedroom apartment. Drag to look around each room, tap the door arrows to walk to the next room, or pick a room on the top-down floor plan. Eight rooms: living room, kitchen, hallway, two bedrooms, two bathrooms and a balcony. Similar to a virtual property tour or Matterport style viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap">
+<style>
+/* Layout: wide 360 viewer on the left, top-down plan with room markers on the right; stacks on phones */
+:root {
+  --bg: #eceff0;
+  --surface: #ffffff;
+  --fg: #1b2327;
+  --muted: #5b6970;
+  --line: #d3d9dc;
+  --accent: #0e6b72;
+  --accent-fg: #ffffff;
+  --accent-soft: #d9eef0;
+  --stage: #10161a;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-head: "Space Grotesk", "Inter", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #101518; --surface: #182024; --fg: #e7ecee; --muted: #98a7ae; --line: #2c373c;
+    --accent: #5cc2c8; --accent-fg: #062a2d; --accent-soft: #1f3a3d; --stage: #0a0e10;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #101518; --surface: #182024; --fg: #e7ecee; --muted: #98a7ae; --line: #2c373c;
+  --accent: #5cc2c8; --accent-fg: #062a2d; --accent-soft: #1f3a3d; --stage: #0a0e10;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.5 var(--font-body);
+  padding-block: 20px 32px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; }
+h1 { font: 600 22px/1.2 var(--font-head); margin: 0; letter-spacing: -0.01em; }
+header p { margin: 0; color: var(--muted); font-size: 14px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 16px; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+.stage {
+  position: relative; overflow: hidden; border-radius: 12px; background: var(--stage);
+  aspect-ratio: 16 / 10; min-height: 260px; touch-action: none; outline: none; user-select: none;
+}
+@media (max-width: 900px) { .stage { aspect-ratio: 4 / 3; } }
+.zoom svg { width: 18px; height: 18px; display: block; margin: auto; }
+.stage.full, .stage:fullscreen { position: fixed; inset: 0; z-index: 100; width: 100%; height: 100%; min-height: 0; aspect-ratio: auto; border-radius: 0; }
+.stage:fullscreen { position: relative; }
+.full #roomName { top: calc(12px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); }
+.full #hint { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: max(12px, env(safe-area-inset-left, 0px)); }
+.full .zoom { bottom: calc(12px + env(safe-area-inset-bottom, 0px)); right: max(12px, env(safe-area-inset-right, 0px)); }
+.stage:focus-visible { box-shadow: 0 0 0 3px var(--accent); }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+canvas.drag { cursor: grabbing; }
+.pill {
+  position: absolute; z-index: 3; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 500;
+  background: rgba(14,20,24,.72); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+#roomName { top: 12px; left: 12px; font-family: var(--font-head); font-size: 15px; }
+#hint { left: 12px; bottom: 12px; transition: opacity .6s; max-width: calc(100% - 120px); }
+#hint.gone { opacity: 0; pointer-events: none; }
+.zoom { position: absolute; z-index: 3; right: 12px; bottom: 12px; display: flex; gap: 6px; }
+.zoom button {
+  width: 36px; height: 36px; border: 0; border-radius: 50%; font: 500 20px/1 var(--font-body); cursor: pointer;
+  background: rgba(14,20,24,.72); color: #fff; backdrop-filter: blur(6px);
+}
+.zoom button:hover { background: rgba(14,20,24,.88); }
+.zoom button:focus-visible, .hs:focus-visible, .mk:focus-visible, .rooms button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#hsLayer { position: absolute; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+.hs {
+  position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+  padding: 8px 14px 8px 10px; border: 1px solid rgba(255,255,255,.35); border-radius: 999px; pointer-events: auto; cursor: pointer;
+  background: rgba(14,20,24,.74); color: #fff; font: 500 13px/1 var(--font-body);
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); will-change: transform;
+}
+.hs:hover { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
+.hs svg { width: 18px; height: 18px; flex: none; }
+.hs.info { pointer-events: none; cursor: default; padding-left: 14px; background: rgba(14,20,24,.55); border-style: dashed; }
+#veil {
+  position: absolute; inset: 0; z-index: 4; display: grid; place-items: center; background: var(--stage); color: #fff;
+  opacity: 1; transition: opacity .35s; pointer-events: none; font-size: 14px;
+}
+#veil.off { opacity: 0; }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px; display: grid; gap: 12px; }
+.card h2 { margin: 0; font: 600 15px/1.2 var(--font-head); }
+.plan { position: relative; border-radius: 8px; overflow: hidden; background: #fff; }
+.plan img { display: block; width: 100%; height: auto; }
+.mk {
+  position: absolute; width: 26px; height: 26px; margin: -13px 0 0 -13px; border-radius: 50%; padding: 0; cursor: pointer;
+  border: 2px solid #fff; background: #1d2a30; color: #fff; font: 600 12px/1 var(--font-body);
+  box-shadow: 0 1px 4px rgba(0,0,0,.35); transition: transform .15s;
+}
+.mk:hover { transform: scale(1.15); }
+.mk[aria-current="true"] { background: var(--accent); color: var(--accent-fg); transform: scale(1.3); z-index: 2; }
+.rooms { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.rooms button {
+  width: 100%; display: flex; align-items: center; gap: 8px; padding: 8px 10px; text-align: left; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--fg); font: 500 13px/1.2 var(--font-body);
+}
+.rooms button:hover { border-color: var(--accent); }
+.rooms button[aria-current="true"] { background: var(--accent-soft); border-color: var(--accent); }
+.rooms .n {
+  flex: none; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: #1d2a30; color: #fff; font-size: 11px; font-weight: 600;
+}
+.rooms [aria-current="true"] .n { background: var(--accent); color: var(--accent-fg); }
+.note { margin: 0; color: var(--muted); font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { #veil, #hint, .mk { transition: none; } }
+</style>
+
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>2BHK flat tour</h1>
+    <p>Eight rooms, 360&deg; views. Drag to look around.</p>
+  </header>
+  <div class="layout">
+    <div class="stage" id="stage" tabindex="0" aria-label="360 degree room view. Use arrow keys to look around, plus and minus to zoom.">
+      <canvas id="gl"></canvas>
+      <div id="hsLayer"></div>
+      <div class="pill" id="roomName">Living room</div>
+      <div class="pill" id="hint">Drag to look around. Tap an arrow to walk through a door.</div>
+      <div class="zoom">
+        <button type="button" id="fs" aria-label="Full view" aria-pressed="false"></button>
+        <button type="button" id="zin" aria-label="Zoom in">+</button>
+        <button type="button" id="zout" aria-label="Zoom out">&minus;</button>
+      </div>
+      <div id="veil">Loading room&hellip;</div>
+    </div>
+    <aside class="card">
+      <h2>Floor plan</h2>
+      <div class="plan" id="plan"><img src="topview.jpg" alt="Top-down view of the flat with furnished rooms" width="1700" height="1500"></div>
+      <ul class="rooms" id="rooms"></ul>
+      <p class="note">Tap a number on the plan or a room name to jump there.</p>
+    </aside>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  // x, y are fractions of the panorama image (0..1); to is a room id. Plan map positions are percent of the top-view image.
+  var ROOMS = [
+    { id: 'living', name: 'Living room', file: 'living.jpg', start: 0.38, map: [23, 35.5],
+      hs: [ { x: 0.265, y: 0.52, to: 'balcony' }, { x: 0.79, y: 0.52, to: 'hallway' }, { x: 0.025, y: 0.55, to: 'kitchen' } ] },
+    { id: 'kitchen', name: 'Kitchen', file: 'kitchen.jpg', start: 0.55, map: [17, 73.7],
+      hs: [ { x: 0.03, y: 0.55, to: 'living' }, { x: 0.955, y: 0.55, to: 'living', label: 'Dining and living' } ] },
+    { id: 'hallway', name: 'Hallway', file: 'hallway.jpg', start: 0.5, map: [66, 56],
+      hs: [ { x: 0.35, y: 0.55, to: 'bedroom-2' }, { x: 0.44, y: 0.55, to: 'common-bath' }, { x: 0.67, y: 0.55, to: 'master-bedroom' },
+            { x: 0.04, y: 0.55, to: 'living' }, { x: 0.505, y: 0.5, info: 'Main entrance' } ] },
+    { id: 'bedroom-2', name: 'Bedroom 2', file: 'bedroom-2.jpg', start: 0.3, map: [60.2, 35.5],
+      hs: [ { x: 0.235, y: 0.5, to: 'hallway' } ] },
+    { id: 'common-bath', name: 'Common bath', file: 'common-bath.jpg', start: 0.2, map: [85.1, 37.7],
+      hs: [ { x: 0.04, y: 0.55, to: 'hallway' } ] },
+    { id: 'master-bedroom', name: 'Master bedroom', file: 'master-bedroom.jpg', start: 0.38, map: [60.2, 77],
+      hs: [ { x: 0.73, y: 0.52, to: 'master-bath' }, { x: 0.935, y: 0.52, to: 'hallway' } ] },
+    { id: 'master-bath', name: 'Master bath', file: 'master-bath.jpg', start: 0.5, map: [84.6, 77],
+      hs: [ { x: 0.2, y: 0.52, to: 'master-bedroom' } ] },
+    { id: 'balcony', name: 'Balcony', file: 'balcony.jpg', start: 0.5, map: [21, 10.5],
+      hs: [ { x: 0.5, y: 0.52, to: 'living' } ] }
+  ];
+  var byId = {}; ROOMS.forEach(function (r, i) { r.n = i + 1; byId[r.id] = r; });
+
+  var stage = document.getElementById('stage'), canvas = document.getElementById('gl'), layer = document.getElementById('hsLayer');
+  var veil = document.getElementById('veil'), nameEl = document.getElementById('roomName'), hint = document.getElementById('hint');
+  var renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: true });
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  var scene = new THREE.Scene();
+  var camera = new THREE.PerspectiveCamera(80, 1, 0.1, 1100);
+  var geo = new THREE.SphereGeometry(500, 64, 40); geo.scale(-1, 1, 1);
+  var mat = new THREE.MeshBasicMaterial({ color: 0x222222 });
+  scene.add(new THREE.Mesh(geo, mat));
+
+  var lon = 0, lat = 0, fov = 80, dirty = true, cur = null, token = 0;
+  var cache = {};
+  var deg = THREE.MathUtils.degToRad;
+  function vec(lo, la) { var l = deg(lo), p = deg(la); return new THREE.Vector3(Math.cos(p) * Math.cos(l), Math.sin(p), Math.cos(p) * Math.sin(l)); }
+
+  function load(file) {
+    if (!cache[file]) cache[file] = new Promise(function (ok, bad) {
+      new THREE.TextureLoader().load(file, function (t) {
+        t.encoding = THREE.sRGBEncoding; t.generateMipmaps = false; t.minFilter = THREE.LinearFilter; t.magFilter = THREE.LinearFilter;
+        t.anisotropy = renderer.capabilities.getMaxAnisotropy(); ok(t);
+      }, undefined, function () { delete cache[file]; bad(new Error('load')); });
+    });
+    return cache[file];
+  }
+
+  var hsEls = [];
+  function buildHotspots(room) {
+    layer.innerHTML = ''; hsEls = [];
+    room.hs.forEach(function (h) {
+      var el;
+      if (h.to) {
+        el = document.createElement('button'); el.type = 'button'; el.className = 'hs';
+        var label = h.label || byId[h.to].name;
+        el.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span></span>';
+        el.lastChild.textContent = label; el.setAttribute('aria-label', 'Go to ' + label);
+        el.addEventListener('click', function () { go(h.to); });
+      } else {
+        el = document.createElement('span'); el.className = 'hs info'; el.textContent = h.info;
+      }
+      layer.appendChild(el);
+      hsEls.push({ el: el, v: vec(360 * h.x, 90 - 180 * h.y) });
+    });
+  }
+
+  function go(id, keepHash) {
+    var room = byId[id]; if (!room || room === cur) return;
+    var my = ++token; veil.classList.remove('off');
+    load(room.file).then(function (tex) {
+      if (my !== token) return;
+      mat.map = tex; mat.color.set(0xffffff); mat.needsUpdate = true;
+      cur = room; lon = 360 * room.start; lat = 0; fov = 80;
+      nameEl.textContent = room.name; buildHotspots(room); mark(); dirty = true;
+      veil.classList.add('off');
+      if (!keepHash) { try { history.replaceState(null, '', '#' + id); } catch (e) { location.hash = id; } }
+      ROOMS.forEach(function (r) { if (r !== room) load(r.file).catch(function () {}); });
+    }).catch(function () { if (my === token) veil.textContent = 'Could not load this room. Check your connection and try again.'; });
+  }
+
+  function mark() {
+    document.querySelectorAll('[data-room]').forEach(function (b) {
+      if (b.dataset.room === cur.id) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current');
+    });
+  }
+
+  // plan markers + room list
+  var plan = document.getElementById('plan'), list = document.getElementById('rooms');
+  ROOMS.forEach(function (r) {
+    var m = document.createElement('button'); m.type = 'button'; m.className = 'mk'; m.dataset.room = r.id; m.textContent = r.n;
+    m.style.left = r.map[0] + '%'; m.style.top = r.map[1] + '%'; m.setAttribute('aria-label', r.name);
+    m.addEventListener('click', function () { go(r.id); }); plan.appendChild(m);
+    var li = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.dataset.room = r.id;
+    b.innerHTML = '<span class="n"></span><span></span>'; b.firstChild.textContent = r.n; b.lastChild.textContent = r.name;
+    b.addEventListener('click', function () { go(r.id); }); li.appendChild(b); list.appendChild(li);
+  });
+
+  // interaction
+  var ptrs = {}, lastDist = 0;
+  function touched() { hint.classList.add('gone'); }
+  canvas.addEventListener('pointerdown', function (e) {
+    canvas.setPointerCapture(e.pointerId); ptrs[e.pointerId] = { x: e.clientX, y: e.clientY }; canvas.classList.add('drag'); touched();
+    var ks = Object.keys(ptrs); if (ks.length === 2) lastDist = Math.hypot(ptrs[ks[0]].x - ptrs[ks[1]].x, ptrs[ks[0]].y - ptrs[ks[1]].y);
+  });
+  canvas.addEventListener('pointermove', function (e) {
+    var p = ptrs[e.pointerId]; if (!p) return;
+    var ks = Object.keys(ptrs);
+    if (ks.length === 2) {
+      ptrs[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var d = Math.hypot(ptrs[ks[0]].x - ptrs[ks[1]].x, ptrs[ks[0]].y - ptrs[ks[1]].y);
+      if (lastDist) zoomBy((lastDist - d) * 0.15); lastDist = d; return;
+    }
+    var k = fov / canvas.clientHeight;
+    lon -= (e.clientX - p.x) * k; lat += (e.clientY - p.y) * k; lat = Math.max(-85, Math.min(85, lat));
+    p.x = e.clientX; p.y = e.clientY; dirty = true;
+  });
+  function up(e) { delete ptrs[e.pointerId]; lastDist = 0; if (!Object.keys(ptrs).length) canvas.classList.remove('drag'); }
+  canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+  function zoomBy(d) { fov = Math.max(45, Math.min(100, fov + d)); dirty = true; }
+  canvas.addEventListener('wheel', function (e) { e.preventDefault(); zoomBy(e.deltaY * 0.04); touched(); }, { passive: false });
+  document.getElementById('zin').addEventListener('click', function () { zoomBy(-8); touched(); });
+  document.getElementById('zout').addEventListener('click', function () { zoomBy(8); touched(); });
+  stage.addEventListener('keydown', function (e) {
+    var s = 6, used = true;
+    if (e.key === 'ArrowLeft') lon -= s; else if (e.key === 'ArrowRight') lon += s;
+    else if (e.key === 'ArrowUp') lat = Math.min(85, lat + s); else if (e.key === 'ArrowDown') lat = Math.max(-85, lat - s);
+    else if (e.key === '+' || e.key === '=') zoomBy(-6); else if (e.key === '-') zoomBy(6); else used = false;
+    if (used) { e.preventDefault(); dirty = true; touched(); }
+  });
+
+  var fsBtn = document.getElementById('fs');
+  var SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+  var ICON_IN = SVG + '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>';
+  var ICON_OUT = SVG + '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>';
+  fsBtn.innerHTML = ICON_IN;
+  function isFull() { return stage.classList.contains('full'); }
+  function setFull(on) {
+    stage.classList.toggle('full', on);
+    document.documentElement.style.overflow = on ? 'hidden' : '';
+    fsBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    fsBtn.setAttribute('aria-label', on ? 'Exit full view' : 'Full view');
+    fsBtn.innerHTML = on ? ICON_OUT : ICON_IN;
+    dirty = true; resize();
+  }
+  fsBtn.addEventListener('click', function () {
+    if (isFull()) {
+      if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
+      setFull(false);
+    } else {
+      setFull(true);
+      if (stage.requestFullscreen) { try { stage.requestFullscreen().catch(function () {}); } catch (e) {} }
+    }
+    touched();
+  });
+  document.addEventListener('fullscreenchange', function () { if (!document.fullscreenElement && isFull()) setFull(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && isFull() && !document.fullscreenElement) setFull(false); });
+
+  function resize() {
+    var w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(w, h, false);
+    camera.aspect = w / h; camera.updateProjectionMatrix(); dirty = true;
+  }
+  if (window.ResizeObserver) new ResizeObserver(resize).observe(stage); else window.addEventListener('resize', resize);
+
+  var fwd = new THREE.Vector3(), tmp = new THREE.Vector3();
+  function frame() {
+    requestAnimationFrame(frame);
+    if (!dirty) return; dirty = false;
+    camera.fov = fov; camera.updateProjectionMatrix();
+    fwd.copy(vec(lon, lat)); camera.lookAt(fwd); camera.updateMatrixWorld();
+    renderer.render(scene, camera);
+    var w = stage.clientWidth, h = stage.clientHeight;
+    hsEls.forEach(function (o) {
+      if (o.v.dot(fwd) < 0.2) { o.el.style.visibility = 'hidden'; return; }
+      tmp.copy(o.v).project(camera);
+      var x = (tmp.x * 0.5 + 0.5) * w, y = (-tmp.y * 0.5 + 0.5) * h;
+      if (x < -20 || x > w + 20 || y < -20 || y > h + 20) { o.el.style.visibility = 'hidden'; return; }
+      o.el.style.visibility = 'visible';
+      o.el.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px) translate(-50%,-50%)';
+    });
+  }
+
+  function fromHash() { var id = (location.hash || '').slice(1); return byId[id] ? id : 'living'; }
+  window.addEventListener('hashchange', function () { go(fromHash(), true); });
+  resize(); frame(); go(fromHash(), true);
+})();
+</script>
+
+</body>
+</html>
